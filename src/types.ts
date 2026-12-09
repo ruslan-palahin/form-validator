@@ -30,6 +30,20 @@ export type Bounds = { min?: number; max?: number };
 
 export type EmailOptions = { allowEmpty?: boolean };
 
-export type FindById = (id: number) => Promise<unknown>;
+export type TextOptions = { allowEmpty?: boolean };
+
+export type DistinctOptions = { ignoreCase?: boolean };
+
+export type FindById = (
+  id: number,
+) => Promise<object | boolean | null | undefined>;
+
+export type FindExistingIds = (
+  ids: readonly number[],
+) => Promise<readonly number[]>;
+
+export type FindOwnerId = (
+  value: string,
+) => Promise<string | number | null | undefined>;
 
 export type BuiltInKey = (typeof errorKey)[keyof typeof errorKey];

@@ -14,3 +14,4 @@ export const ARRAY = 'validator.array';
 export const ARRAY_LENGTH_MIN = 'validator.arrayLength.min';
 export const ARRAY_LENGTH_MAX = 'validator.arrayLength.max';
 export const OBJECT = 'validator.object';
+export const DUPLICATE = 'validator.duplicate';

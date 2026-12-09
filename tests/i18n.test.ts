@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { errorKey, i18n, rule, schema } from '../src/index.js';
 
+const deepFreeze = <Value>(value: Value): Value => {
+  if (typeof value === 'object' && value !== null) {
+    for (const nested of Object.values(value)) {
+      deepFreeze(nested);
+    }
+    Object.freeze(value);
+  }
+  return value;
+};
+
 describe('i18n.format', () => {
   it('substitutes every placeholder with its param', () => {
     expect(
@@ -25,6 +35,67 @@ describe('i18n.format', () => {
   });
 });
 
+describe('i18n.translate', () => {
+  const minError = deepFreeze({
+    field: 'f',
+    key: errorKey.MIN,
+    params: { min: 1 },
+  });
+  const FALLBACK = 'Invalid value';
+
+  it.each([
+    ['flat', deepFreeze({ 'validator.min': 'Min %{min}' })],
+    ['nested', deepFreeze({ validator: { min: 'Min %{min}' } })],
+  ])('finds a %s template and fills its params', (_shape, messages) => {
+    expect(i18n.translate(minError, messages, FALLBACK)).toBe('Min 1');
+  });
+
+  it('looks up the whole key before the nested path', () => {
+    const messages = deepFreeze({
+      'custom.hint': 'Flat',
+      custom: { hint: 'Nested' },
+    });
+
+    expect(
+      i18n.translate(
+        deepFreeze({ field: 'f', key: 'custom.hint' }),
+        messages,
+        FALLBACK,
+      ),
+    ).toBe('Flat');
+  });
+
+  it.each([
+    [
+      'a missing key',
+      minError,
+      deepFreeze({ validator: { max: 'Max %{max}' } }),
+    ],
+    [
+      'a non-string leaf',
+      minError,
+      deepFreeze({ validator: { min: () => 'Min' } }),
+    ],
+    [
+      'a missing param',
+      deepFreeze({ field: 'f', key: errorKey.MIN }),
+      deepFreeze({ 'validator.min': 'Min %{min}' }),
+    ],
+  ])('falls back on %s', (_case, error, messages) => {
+    expect(i18n.translate(error, messages, FALLBACK)).toBe(FALLBACK);
+  });
+
+  it('keeps an escaped placeholder that has no param', () => {
+    expect(
+      i18n.translate(
+        deepFreeze({ field: 'f', key: 'custom.hint' }),
+        deepFreeze({ 'custom.hint': 'Write %%{n}' }),
+        FALLBACK,
+      ),
+    ).toBe('Write %{n}');
+  });
+});
+
 describe('built-in messages', () => {
   const failingChecks = [
     schema.checkField(undefined, 'f', [rule.required()]),
@@ -42,6 +113,7 @@ describe('built-in messages', () => {
     schema.checkField('list', 'f', [rule.array()]),
     schema.checkField([], 'f', [rule.array({ min: 1 })]),
     schema.checkField([1, 2], 'f', [rule.array({ max: 1 })]),
+    schema.checkField([1, 1], 'f', [rule.distinct()]),
     schema.check(null, {}),
   ];
 

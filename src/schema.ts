@@ -1,13 +1,12 @@
 import * as errorKey from './error-key.js';
 import { firstFailure } from './first-failure.js';
 import type {
-  JsonObject,
   Rule,
   Schema,
   ValidationError,
   ValidationResult,
 } from './types.js';
-import { isAbsent, isJsonObject } from './value-shape.js';
+import { isAbsent, isJsonObject, ownValueOf } from './value-shape.js';
 
 export { isJsonObject } from './value-shape.js';
 
@@ -16,13 +15,10 @@ const ROOT_FIELD = 'general';
 const childField = (parent: string, name: string): string =>
   parent === '' ? name : `${parent}.${name}`;
 
-const ownValueOf = (input: JsonObject, name: string): unknown =>
-  Object.hasOwn(input, name) ? input[name] : undefined;
-
-export const check = async (
+const checkObjectAt = async (
   input: unknown,
   fields: Schema,
-  parent = '',
+  parent: string,
 ): Promise<ValidationError[]> => {
   if (!isJsonObject(input)) {
     const field = parent === '' ? ROOT_FIELD : parent;
@@ -35,10 +31,17 @@ export const check = async (
       field: childField(parent, name),
     };
     const fieldErrors = await firstFailure(rules, fieldCheck);
-    errors.push(...fieldErrors);
+    for (const error of fieldErrors) {
+      errors.push(error);
+    }
   }
   return errors;
 };
+
+export const check = (
+  input: unknown,
+  fields: Schema,
+): Promise<ValidationError[]> => checkObjectAt(input, fields, '');
 
 export const checkField = (
   value: unknown,
@@ -52,11 +55,11 @@ export const object =
     if (isAbsent(value)) {
       return [{ field, key: errorKey.REQUIRED }];
     }
-    return check(value, fields, field);
+    return checkObjectAt(value, fields, field);
   };
 
 export const each =
-  (fields: Schema): Rule =>
+  (...rules: Rule[]): Rule =>
   async ({ value, field }) => {
     if (isAbsent(value)) {
       return [{ field, key: errorKey.REQUIRED }];
@@ -66,8 +69,11 @@ export const each =
     }
     const errors: ValidationError[] = [];
     for (const [index, item] of value.entries()) {
-      const itemErrors = await check(item, fields, `${field}[${index}]`);
-      errors.push(...itemErrors);
+      const itemCheck = { value: item, field: `${field}[${index}]` };
+      const itemErrors = await firstFailure(rules, itemCheck);
+      for (const error of itemErrors) {
+        errors.push(error);
+      }
     }
     return errors;
   };

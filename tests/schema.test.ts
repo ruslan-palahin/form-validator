@@ -36,7 +36,7 @@ describe('schema.check', () => {
     ]);
   });
 
-  it.each([null, undefined, [], 'text', 5])(
+  it.each([null, undefined, [], 'text', 5, new Date(), new Map()])(
     'rejects a non-object input %j as general',
     async (input) => {
       expect(await schema.check(input, { name: [rule.text()] })).toEqual([
@@ -45,22 +45,34 @@ describe('schema.check', () => {
     },
   );
 
+  it('checks an object without a prototype like a plain object', async () => {
+    const input = Object.assign(Object.create(null), { name: 'Ann', age: 0 });
+
+    const errors = await schema.check(input, {
+      name: [rule.text()],
+      age: [rule.id()],
+    });
+
+    expect(errors).toEqual([
+      { field: 'age', key: errorKey.MIN, params: { min: 1 } },
+    ]);
+  });
+
   it('reads only own fields of the input', async () => {
     const errors = await schema.check({}, { constructor: [rule.required()] });
 
     expect(errors).toEqual([{ field: 'constructor', key: errorKey.REQUIRED }]);
   });
+});
 
-  it('prefixes field paths with the given parent', async () => {
-    const errors = await schema.check(
-      { areaId: 0 },
-      { areaId: [rule.id()] },
-      'location',
-    );
+describe('schema.isJsonObject', () => {
+  it('accepts an object literal and an object without a prototype', () => {
+    expect(schema.isJsonObject(deepFreeze({ plate: 'AB123' }))).toBe(true);
+    expect(schema.isJsonObject(deepFreeze(Object.create(null)))).toBe(true);
+  });
 
-    expect(errors).toEqual([
-      { field: 'location.areaId', key: errorKey.MIN, params: { min: 1 } },
-    ]);
+  it.each([new Date(), new Map(), []])('rejects %j', (value) => {
+    expect(schema.isJsonObject(value)).toBe(false);
   });
 });
 
@@ -91,7 +103,7 @@ describe('rules of one field', () => {
 
     const errors = await schema.check(
       { items: [{ vin: 'WVW123' }] },
-      { items: [schema.each({ vin: [rule.text(), isTaken] })] },
+      { items: [schema.each(schema.object({ vin: [rule.text(), isTaken] }))] },
     );
 
     expect(isTaken).toHaveBeenCalledWith({ value: 'WVW123', field: 'items[0].vin' });
@@ -128,7 +140,9 @@ describe('nested data', () => {
     address: [schema.object({ city: [rule.text()], zip: [rule.length({ max: 5 })] })],
     items: [
       rule.array({ min: 1 }),
-      schema.each({ name: [rule.text()], quantity: [rule.integer({ min: 1 })] }),
+      schema.each(
+        schema.object({ name: [rule.text()], quantity: [rule.integer({ min: 1 })] }),
+      ),
     ],
   };
 
@@ -171,7 +185,9 @@ describe('nested data', () => {
       { orders: [{ address: { city: 5 } }] },
       {
         orders: [
-          schema.each({ address: [schema.object({ city: [rule.text()] })] }),
+          schema.each(
+            schema.object({ address: [schema.object({ city: [rule.text()] })] }),
+          ),
         ],
       },
     );
@@ -193,7 +209,7 @@ describe('nested data', () => {
   });
 
   it('rejects a missing list, a non-list and a non-object item', async () => {
-    const itemRules = [schema.each({ name: [rule.text()] })];
+    const itemRules = [schema.each(schema.object({ name: [rule.text()] }))];
 
     expect(await schema.checkField(null, 'items', itemRules)).toEqual([
       { field: 'items', key: errorKey.REQUIRED },
@@ -206,6 +222,17 @@ describe('nested data', () => {
     ]);
   });
 
+  it('reports a null item of an object list as missing', async () => {
+    const itemRules = [schema.each(schema.object({ name: [rule.text()] }))];
+
+    expect(await schema.checkField([{ name: 'A' }, {}], 'items', itemRules)).toEqual([
+      { field: 'items[1].name', key: errorKey.REQUIRED },
+    ]);
+    expect(await schema.checkField([null], 'items', itemRules)).toEqual([
+      { field: 'items[0]', key: errorKey.REQUIRED },
+    ]);
+  });
+
   it('skips an optional nested object when it is absent', async () => {
     const errors = await schema.check(
       {},
@@ -213,6 +240,90 @@ describe('nested data', () => {
     );
 
     expect(errors).toEqual([]);
+  });
+});
+
+describe('schema.each', () => {
+  const tagRules = [schema.each(rule.text())];
+
+  it('runs its rules on every plain item', async () => {
+    const errors = await schema.check({ tags: ['a', 7, ''] }, { tags: tagRules });
+
+    expect(errors).toEqual([
+      { field: 'tags[1]', key: errorKey.TEXT },
+      { field: 'tags[2]', key: errorKey.REQUIRED },
+    ]);
+  });
+
+  it('rejects a missing list and a non-list', async () => {
+    expect(await schema.check({}, { tags: tagRules })).toEqual([
+      { field: 'tags', key: errorKey.REQUIRED },
+    ]);
+    expect(await schema.check({ tags: 'a' }, { tags: tagRules })).toEqual([
+      { field: 'tags', key: errorKey.ARRAY },
+    ]);
+  });
+
+  it('stops each item at its first failing rule', async () => {
+    const errors = await schema.checkField(['abcd', 5], 'tags', [
+      schema.each(rule.text(), rule.length({ max: 3 })),
+    ]);
+
+    expect(errors).toEqual([
+      { field: 'tags[0]', key: errorKey.LENGTH_MAX, params: { max: 3 } },
+      { field: 'tags[1]', key: errorKey.TEXT },
+    ]);
+  });
+
+  it('checks items one after another in index order', async () => {
+    const steps: string[] = [];
+    const recordingRule: Rule = async ({ field }) => {
+      steps.push(`start ${field}`);
+      await Promise.resolve();
+      steps.push(`end ${field}`);
+      return [];
+    };
+
+    await schema.checkField(deepFreeze(['a', 'b', 'c']), 'tags', [
+      schema.each(recordingRule),
+    ]);
+
+    expect(steps).toEqual([
+      'start tags[0]',
+      'end tags[0]',
+      'start tags[1]',
+      'end tags[1]',
+      'start tags[2]',
+      'end tags[2]',
+    ]);
+  });
+});
+
+describe('many errors', () => {
+  const ERROR_COUNT = 200_000;
+  const numbers = new Array<number>(ERROR_COUNT).fill(7);
+
+  it('collects an error for every item of a huge list', async () => {
+    const errors = await schema.check(
+      { tags: numbers },
+      { tags: [schema.each(rule.text())] },
+    );
+
+    expect(errors).toHaveLength(ERROR_COUNT);
+    expect(errors[ERROR_COUNT - 1]).toEqual({
+      field: `tags[${ERROR_COUNT - 1}]`,
+      key: errorKey.TEXT,
+    });
+  });
+
+  it('collects every error of a huge nested list item', async () => {
+    const errors = await schema.check(
+      { groups: [numbers] },
+      { groups: [schema.each(schema.each(rule.text()))] },
+    );
+
+    expect(errors).toHaveLength(ERROR_COUNT);
+    expect(errors[0]).toEqual({ field: 'groups[0][0]', key: errorKey.TEXT });
   });
 });
 
@@ -245,12 +356,45 @@ describe('non-mutation', () => {
       email: [rule.email(deepFreeze({ allowEmpty: true }))],
       plate: [rule.matches(deepFreeze(/^[A-Z]{2}\d{4}$/g), 'custom.plate')],
       address: [schema.object(deepFreeze({ city: [rule.oneOf(deepFreeze(['Kyiv']))] }))],
-      items: [rule.array(deepFreeze({ min: 1 })), schema.each({ name: [rule.text()] })],
+      items: [
+        rule.array(deepFreeze({ min: 1 })),
+        schema.each(schema.object(deepFreeze({ name: [rule.text()] }))),
+      ],
     });
 
     const errors = await schema.check(input, fields);
 
     expect(errors).toEqual([]);
+  });
+
+  it('runs the new rules on deep-frozen input and options without throwing', async () => {
+    const input = deepFreeze({
+      tags: ['winter', 'Winter'],
+      codes: [{ code: 'X' }, { code: 'x' }],
+      carrierIds: [3, 5, 3],
+      vin: 'WVW123',
+      name: 'Anna',
+    });
+    const fields = deepFreeze({
+      tags: [
+        schema.each(rule.text()),
+        rule.distinct(deepFreeze({ ignoreCase: true })),
+      ],
+      codes: [rule.distinctBy('code', deepFreeze({ ignoreCase: true }))],
+      carrierIds: [rule.existingIds(async () => [3], 'custom.carrierNotFound')],
+      vin: [rule.unique(async () => 8, 'custom.vinTaken', 7)],
+      name: [rule.withKey('custom.nameLong', rule.length(deepFreeze({ max: 3 })))],
+    });
+
+    const errors = await schema.check(input, fields);
+
+    expect(errors).toEqual([
+      { field: 'tags[1]', key: errorKey.DUPLICATE },
+      { field: 'codes[1].code', key: errorKey.DUPLICATE },
+      { field: 'carrierIds[1]', key: 'custom.carrierNotFound' },
+      { field: 'vin', key: 'custom.vinTaken' },
+      { field: 'name', key: 'custom.nameLong', params: { max: 3 } },
+    ]);
   });
 
   it('never returns the input or the errors a rule returned', async () => {

@@ -5,13 +5,17 @@ export * as schema from './schema.js';
 export type {
   Bounds,
   BuiltInKey,
+  DistinctOptions,
   EmailOptions,
   FieldCheck,
   FindById,
+  FindExistingIds,
+  FindOwnerId,
   JsonObject,
   Next,
   Rule,
   Schema,
+  TextOptions,
   ValidationError,
   ValidationResult,
 } from './types.js';
