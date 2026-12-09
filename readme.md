@@ -1,12 +1,13 @@
-# Motivation
+# elegant-validator
 
-- Lightweight, ~1Kb
-- Friendly to UI frameworks (vue, react, mobile)
-- Supports deep nesting
-- Framework agnostic
-- Flexible. Scalable.
-- Async & fast
-- i18n
+Typed validation rules for forms and API input.
+
+- TypeScript, no dependencies, ESM.
+- Rules are typed functions, not strings.
+- Errors are data: `{ field, key, params }` with stable i18n keys and raw values, never translated text.
+- A field stops at its first failing rule, so async checks run only on values that already passed.
+- Nested objects and lists, with field paths like `address.city` and `items[2].name`.
+- Never mutates its input and never returns it.
 
 # Install
 
@@ -14,185 +15,151 @@
 npm i elegant-validator
 ```
 
-# Demo:
-```
-import ElegantValidator from 'elegant-validator'
-// you may use your own set of validators or add/redefine it in runtime
-import defaultValidators from 'elegant-validator/src/defaultValidators'
-import defaultMessagesEn from 'elegant-validator/src/defaultMessagesEn'
+Version 2 is an ES module. In TypeScript use `"module": "NodeNext"` (or a bundler).
 
-// you may define few instances (services) for various application features
-const ev = new ElegantValidator(defaultValidators, defaultMessagesEn) 
+# Example
 
-// define schema for some use case
-const schema = { email: ['required', 'email', 'length:7:255'], name: 'length:3:255' }
+```ts
+import { rule, schema } from 'elegant-validator';
 
-// use in controller 
-const formData = { email: 'email@example.com', name: '' }
-const { errors, errorsArray, isValid } = await ev.isValid(formData, schema)
+const errors = await schema.check(formData, {
+  name: [rule.text(), rule.length({ max: 255 })],
+  email: [rule.email({ allowEmpty: true })],
+  type: [rule.oneOf(['car', 'truck'])],
+  seats: [rule.optional(rule.integer({ min: 1, max: 9 }))],
+});
+const result = schema.resultOf(errors);
 
-// isValid => false
-// errors => { 'name': ['Length is invalid'] }
-// errorsArray (same as errors but in predictable data structure) => { field: 'name', message: 'Length is invalid' }
-```
-
-# Schema
-Schema is a map of validation rules to be applied.
-
-## String rule
-```
-const schema = { email: 'required' }
+// formData = { name: '', email: 'a@b', type: 'bus' }
+// result.isValid => false
+// result.errors =>
+// [
+//   { field: 'name', key: 'validator.required' },
+//   { field: 'email', key: 'validator.email' },
+//   { field: 'type', key: 'validator.oneOf', params: { values: 'car, truck' } },
+// ]
 ```
 
-## Multiple rules
-So 3 validations will be checked here. Two parameters (7, 255) are being used by length validator 
-```
-const schema = { email: ['required', 'email', 'length:7:255'] }
-```
+`schema.check(input, fields)` checks an object. Every field runs, in the order of the schema. An input that is not an object (null, an array, a primitive) gives `[{ field: 'general', key: 'validator.object' }]`.
 
-## More options for a rule
-For more complex cases string is not enough. So let's use objects
-```
-const schema = { email: ['required', { name: 'length', params: [7, 255], message: 'Email length must be 7-255 symbols' }] }
+`schema.checkField(value, field, rules)` checks one value, such as a path or query parameter:
+
+```ts
+const errors = await schema.checkField(params.id, 'id', [rule.idText()]);
 ```
 
-## Custom rules
-Tough case? OK - return undefined on success, return message/object on error
-```
-const myEmailValidationRule = ({ value }) => {
-  if (!value.includes('@')) {
-    return 'Email is invalid'
-  }
-}
-const schema = { email: ['required', myEmailValidationRule] }
-```
+`schema.resultOf(errors)` builds `{ isValid, errors }`.
 
-## Nested Array
-In this example we ensure position has valid technologies count and schema: 
-```
-const ev = new ElegantValidator(defaultValidators) 
+# Rules
 
-const technologySchema = { name: ['required'], experience: ['length:0:2'] }
-const positionSchema = { title: ['required', 'length:10:255'], technologies: ['arrayLength:1:10', ev.hasMany(technologySchema)] }
+Each field takes a list of rules. They run in order and stop at the first failing one.
 
-const formData = {
-  title: "Validator developer",
-  technologies: [
-    { name: "nodejs", experience: "10" },
-    { name: "donejs", experience: "2" },
-  ]
-}
+Every rule except `required`, `absent`, `optional` and `nullable` treats `undefined` and `null` as missing and returns `validator.required`. Wrap rules in `rule.optional(...)` when a field may be left out.
 
-const { isValid, errors } = await ev.isValid(formData, positionSchema)
-```
+| Rule | Passes | Error key | Params |
+| --- | --- | --- | --- |
+| `rule.required()` | anything except `undefined` and `null` | `validator.required` | |
+| `rule.absent()` | `undefined` or `null` | `validator.notAllowed` | |
+| `rule.optional(...rules)` | `undefined` or `null`, otherwise runs `rules` | from `rules` | |
+| `rule.nullable(...rules)` | `null`, otherwise runs `rules` | from `rules` | |
+| `rule.text(next?)` | a non-empty string | `validator.text` (not a string), `validator.required` (empty) | |
+| `rule.length({ min, max })` | a string of that length | `validator.text`, `validator.length.min`, `validator.length.max` | `min`, `max` |
+| `rule.matches(pattern, key)` | a string matching `pattern` | `validator.text`, your `key` | |
+| `rule.email({ allowEmpty })` | an email address; `''` too with `allowEmpty: true` | `validator.text`, `validator.email`, `validator.required` (empty) | |
+| `rule.integer({ min, max }, next?)` | a whole number within the bounds | `validator.integer`, `validator.min`, `validator.max` | `min`, `max` |
+| `rule.number()` | a finite number | `validator.number` | |
+| `rule.boolean()` | `true` or `false` | `validator.boolean` | |
+| `rule.oneOf(values)` | one of the listed strings | `validator.oneOf` | `values`: `'car, truck'` |
+| `rule.id(next?)` | an integer from 1 to 2147483647 | `validator.integer`, `validator.min`, `validator.max` | `min`, `max` |
+| `rule.idText(next?)` | a whole-number string, then the `id` range; `next` gets a number | `validator.required` (empty), `validator.integer`, `validator.min`, `validator.max` | `min`, `max` |
+| `rule.unixTime(next?)` | an integer from 0 to 2147483647 (seconds) | `validator.integer`, `validator.min`, `validator.max` | `min`, `max` |
+| `rule.array({ min, max })` | a list with that many items | `validator.array`, `validator.arrayLength.min`, `validator.arrayLength.max` | `min`, `max` |
+| `rule.existingId(find, notFoundKey)` | an `id` for which `find(id)` returns a record | the `id` keys, your `notFoundKey` | |
+| `schema.object(fields)` | an object whose fields pass | `validator.object`, nested errors | |
+| `schema.each(fields)` | a list whose items pass | `validator.array`, `validator.object` (item), nested errors | |
 
-## Nested Object
-Pretty the same as hasMany but for a single item references:
-```
-const ev = new ElegantValidator(defaultValidators) 
+All built-in keys are exported as constants: `errorKey.REQUIRED`, `errorKey.LENGTH_MIN`, `errorKey.ONE_OF` and so on.
 
-const addressSchema = { planet: ['required'], city: ['required'] }
-const checkoutSchema = { 
-  email: ['required', 'email'],
-  shippingAddress: ev.hasOne(addressSchema),
-  billingAddress: ev.hasOne(addressSchema),
-}
+# Nested data
 
-const formData = {
-  email: "email@gmail.sirius",
-  shippingAddress: { planet: 'KP-X', city: '35' },
-  billingAddress: { planet: 'KP-X', city: '35' },
-}
+```ts
+const errors = await schema.check(order, {
+  address: [schema.object({ city: [rule.text()] })],
+  items: [
+    rule.array({ min: 1 }),
+    schema.each({ name: [rule.text()], quantity: [rule.integer({ min: 1 })] }),
+  ],
+  note: [rule.optional(schema.object({ text: [rule.text()] }))],
+});
 
-const { isValid, errors } = await ev.isValid(formData, checkoutSchema)
-```
-
-# Custom rule (function) reference
-
-## Input Arguments
-```
-value - Any - value taken from the field is being validating right now
-params - Array<Any> - parameters provided by schema definition for this field/value
-resource - Object - parent of the field. For flat forms this is form itself. May be object from nested resources (during hasOne/hasMany validation iterations) 
-fieldName - String - selfdescriptive
-message - String|Function - an error message provided by schema definition for this field/value to be shown.
-context - Object - context (scope) of current validation iteration. May be used for complex hasOne/hasMany cases.
-context.rootResource - Object - the root formData object. Constant across all validation iterations
-context.itemIndex - Number - index of currently validating item from hasMany collection. 
+// order = { address: { city: '' }, items: [{ name: 'Tire', quantity: 4 }, { name: 'Rim', quantity: 0 }] }
+// errors =>
+// [
+//   { field: 'address.city', key: 'validator.required' },
+//   { field: 'items[1].quantity', key: 'validator.min', params: { min: 1 } },
+// ]
 ```
 
-#### Function Example
-```
-const ev = new ElegantValidator(defaultValidators) 
-const myFooValidator = ({ value, params, resource, fieldName, message, context }) => {
-  if (!JSON.stringify(resource).includes('foo')) {
-     return 'Foo is missing...'
-  }
-}
-const schema = { email: 'email', name: ['required', myFooValidator] }
-const formData = { email: 'email@example.com', name: 'bar' }
-const { errors, errorsArray, isValid } = await ev.isValid(formData, schema)
-// errors => { name: 'Foo is missing...' }
-```
+# Custom and async rules
 
-#### Register to use just a rule name (optional)
-```
-const myFooValidator = ({ value, params, resource, fieldName, message, context }) => {
-  if (!JSON.stringify(resource).includes('foo')) {
-     return 'Foo is missing...'
-  }
-}
-const ev = new ElegantValidator({
-  ...defaultValidators,
-  fooable: myFooValidator,
-}) 
+A custom rule is a plain function placed in the rules list. It receives the value and the field path and returns a list of errors, or a promise of one. An empty list means the value passed.
 
-const schema = { email: 'email', name: ['required', 'fooable'] }
-const formData = { email: 'email@example.com', name: 'bar' }
-const { errors, errorsArray, isValid } = await ev.isValid(formData, schema)
-// errors => { name: 'Foo is missing...' }
+```ts
+import type { Rule } from 'elegant-validator';
+
+const evenNumber: Rule = ({ value, field }) =>
+  typeof value === 'number' && value % 2 === 0
+    ? []
+    : [{ field, key: 'custom.even' }];
+
+const fields = { seats: [rule.integer(), evenNumber] };
 ```
 
-# Examples
+Rules that narrow the type (`text`, `integer`, `id`, `idText`, `unixTime`) take a typed follow-up `next(value, field)`. It runs only after the rule passed, so it is the place for database checks such as uniqueness:
 
-## Complex Form with deeply nested resources
+```ts
+const fields = {
+  vin: [
+    rule.text(async (vin, field) =>
+      (await vehicles.isVinUsed(vin)) ? [{ field, key: 'vehicle.vinTaken' }] : [],
+    ),
+  ],
+  carrierId: [rule.existingId((id) => carriers.findById(id), 'carrier.notFound')],
+};
 ```
-const form = {
-    resources: [
-        {
-            posts: [
-                {
-                    comments: [
-                        {
-                            author: {
-                                id: null,
-                            },
-                        }
-                    ]
-                }
-            ]
-        }
-    ]
-}
-const schema = {
-    resources: [
-        resourceValidator.hasMany({
-            posts: [
-                resourceValidator.hasMany({
-                    comments: [
-                        resourceValidator.hasMany({
-                            author: resourceValidator.hasOne({ id: 'required' })
-                        })
-                    ]
-                })
-            ]
-        })
-    ]
-}
 
-const { errors } = await resourceValidator.isValid(form, schema);
+An async rule is never called when an earlier rule of the same field failed.
 
-expect(errors['resources[0].posts[0].comments[0].author.id']).toEqual(['Required'])
+# i18n
+
+Errors carry keys and raw params. Translate them where they are shown. `i18n.format(template, params)` replaces `%{name}` with the param of that name; `%%{name}` stays as the literal text `%{name}`, and a placeholder without a param is left as is.
+
+English and Russian messages for every built-in key are in `i18n.messagesEn` and `i18n.messagesRu`.
+
+```ts
+import { i18n, type ValidationError } from 'elegant-validator';
+
+const appMessages: Record<string, string> = {
+  'vehicle.vinTaken': 'This VIN is already used',
+};
+
+const messageOf = (error: ValidationError): string => {
+  const template =
+    appMessages[error.key] ?? i18n.messagesEn[error.key] ?? 'Invalid value';
+  return i18n.format(template, error.params);
+};
+
+// messageOf({ field: 'name', key: 'validator.length.min', params: { min: 3 } })
+// => 'Minimum 3 symbols required'
 ```
-Here you can use the error key `resources[0].posts[0].comments[0].author.id` in UI to check/render the error messages.
 
+# Migrating from 1.x
+
+Version 2 is a new API; 1.x users can stay on 1.x.
+
+- `new ElegantValidator(validators, messages)` and `isValid(form, schema)` are gone: use `schema.check(form, fields)` and `schema.resultOf(errors)`.
+- String rules become factories: `'required'` → `rule.required()`, `'length:3:255'` → `rule.length({ min: 3, max: 255 })`, `'arrayLength:1:10'` → `rule.array({ min: 1, max: 10 })`, `'isNumeric'` → `rule.number()`, `'email'` → `rule.email()`.
+- `hasOne(schema)` → `schema.object(fields)`, `hasMany(schema)` → `schema.each(fields)`.
+- Errors are `{ field, key, params }` instead of translated messages; translate them with `i18n.format`. `defaultMessagesEn` and `defaultMessagesRu` became `i18n.messagesEn` and `i18n.messagesRu`, with new keys.
+- A field stops at its first failing rule instead of collecting every message.
+- `required` no longer rejects `''` or `false`: use `rule.text()` for non-empty strings and `rule.boolean()` for flags.

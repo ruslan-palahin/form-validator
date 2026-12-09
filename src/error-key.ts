@@ -1,0 +1,16 @@
+export const REQUIRED = 'validator.required';
+export const NOT_ALLOWED = 'validator.notAllowed';
+export const TEXT = 'validator.text';
+export const LENGTH_MIN = 'validator.length.min';
+export const LENGTH_MAX = 'validator.length.max';
+export const EMAIL = 'validator.email';
+export const INTEGER = 'validator.integer';
+export const MIN = 'validator.min';
+export const MAX = 'validator.max';
+export const NUMBER = 'validator.number';
+export const BOOLEAN = 'validator.boolean';
+export const ONE_OF = 'validator.oneOf';
+export const ARRAY = 'validator.array';
+export const ARRAY_LENGTH_MIN = 'validator.arrayLength.min';
+export const ARRAY_LENGTH_MAX = 'validator.arrayLength.max';
+export const OBJECT = 'validator.object';

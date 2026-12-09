@@ -1,12 +1,22 @@
 {
   "name": "elegant-validator",
-  "version": "1.1.6",
-  "description": "Elegant validation for your forms.",
-  "main": "src/index.js",
+  "version": "2.0.0",
+  "description": "Typed validation rules with i18n-ready errors.",
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "test": "jest --watch",
-    "ts-c": "tsc",
-    "ts-check": "tsc --noEmit"
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "repository": {
     "type": "git",
@@ -19,7 +29,7 @@
   },
   "homepage": "https://github.com/ruslanpalagin/form-validator#readme",
   "devDependencies": {
-    "jest": "^26.0.1",
-    "typescript": "^4.5.3"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
