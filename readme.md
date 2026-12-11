@@ -338,7 +338,7 @@ The object form's `key` replaces the key the rule returned; the params stay.
 
 # Database rules
 
-Three factories build rules that look records up. Register the result by name, so the schema stays data:
+Three factories build rules that look records up. The library never connects to a database: you pass a lookup that uses your own client (pg, Prisma, Knex, a repository), and the factory does the checks around it. It skips empty values, rejects a value of the wrong type before the lookup runs, so the database never sees `'abc'` or `-1` as an id, and turns the lookup's answer into field errors. Register the result by name, so the schema stays data:
 
 ```ts
 import ElegantValidator, {
@@ -391,6 +391,7 @@ const edited = await ev.isValid(body, schema, { ownId: 7 });
 - An id is an integer from 1 to 2147483647.
 - A field-specific key comes from the object form: `{ name: 'carrierExists', key: 'carrier.notFound' }`.
 - `uniqueValidator` does not guarantee uniqueness when two requests write at the same time: keep a unique index in the database.
+- A rule keeps the lookup it was created with. When your client lives for one request (a transaction, a tenant connection), create the `ElegantValidator` in that request.
 
 # Stop at the first failing rule
 
