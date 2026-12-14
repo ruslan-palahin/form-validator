@@ -1,25 +1,50 @@
 {
   "name": "elegant-validator",
-  "version": "1.1.6",
+  "version": "1.2.1",
   "description": "Elegant validation for your forms.",
-  "main": "src/index.js",
+  "keywords": [
+    "validation",
+    "validator",
+    "schema",
+    "form",
+    "nested",
+    "i18n",
+    "async",
+    "typescript"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "test": "jest --watch",
-    "ts-c": "tsc",
-    "ts-check": "tsc --noEmit"
+    "build": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ruslanpalagin/form-validator.git"
+    "url": "git+https://github.com/ruslan-palahin/form-validator.git"
   },
   "author": "Ruslan Palagin",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/ruslanpalagin/form-validator/issues"
+    "url": "https://github.com/ruslan-palahin/form-validator/issues"
   },
-  "homepage": "https://github.com/ruslanpalagin/form-validator#readme",
+  "homepage": "https://github.com/ruslan-palahin/form-validator#readme",
   "devDependencies": {
-    "jest": "^26.0.1",
-    "typescript": "^4.5.3"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
